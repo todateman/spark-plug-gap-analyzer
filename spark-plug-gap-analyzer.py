@@ -29,8 +29,10 @@ def subpixel_edge(y_rough, gray, x, window=5):
     y_min = max(0, int(y_rough) - window)
     y_max = min(gray.shape[0] - 1, int(y_rough) + window)
     profile = gray[y_min:y_max+1, x].astype(np.float32)
+    # 勾配計算
     grad = np.gradient(profile)
     idx = np.argmax(np.abs(grad))
+    # 3点（idx-1, idx, idx+1）による2次補間
     if idx == 0 or idx == len(profile) - 1:
         refined = y_min + idx
     else:
@@ -106,22 +108,37 @@ class SparkGapMeasurement:
         """測定結果を画像に描画して表示する"""
         if not self.is_measuring or self.start_point is None or self.end_point is None:
             return
+        
+        # 画像コピー
         self.display_img = self.img.copy()
+
+        # ROIが設定されていれば矩形を描画
         if self.roi is not None:
             x, y, w, h = self.roi
             cv2.rectangle(self.display_img, (x, y), (x+w, y+h), (0, 255, 0), 1)
+
+        # 測定線の色（赤）
         line_color = (0, 0, 255)
+        # 中央X座標
         mid_x = (self.start_point[0] + self.end_point[0]) // 2
         vertical_start = (mid_x, int(round(self.start_point[1])))
         vertical_end   = (mid_x, int(round(self.end_point[1])))
+        
+        # 垂直線を描画
         cv2.line(self.display_img, vertical_start, vertical_end, line_color, 2)
+        
+        # ピクセル単位の距離からmm換算
         gap_pixels = abs(self.end_point[1] - self.start_point[1])
         self.measurement_mm = gap_pixels / self.pixels_per_mm
+        
+        # テキスト描画位置（線の中央より右に少しずらす）
         text_y = (vertical_start[1] + vertical_end[1]) // 2
         text_pos = (mid_x + 10, text_y)
         text = f"{self.measurement_mm:.3f} mm"
         cv2.putText(self.display_img, text, text_pos, 
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, line_color, 2)
+        
+        # Matplotlib上に描画更新
         if self.current_axis is not None:
             self.current_axis.clear()
             self.current_axis.imshow(self.display_img)
@@ -237,6 +254,8 @@ class SparkGapMeasurement:
         if self.img is None:
             print("画像が読み込まれていません。")
             return False
+        
+        # ROIが設定されていればその領域を使用
         img_proc = self.img.copy()
         if self.roi is not None:
             x, y, w, h = self.roi
@@ -251,6 +270,8 @@ class SparkGapMeasurement:
         enhanced = clahe.apply(blurred)
         if self.debug:
             self.show_debug_image("CLAHE強調後", enhanced)
+
+        # 適応的閾値とモルフォロジー処理で2値化
         thresh = cv2.adaptiveThreshold(enhanced, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, 
                                        cv2.THRESH_BINARY_INV, 11, 2)
         if self.debug:
@@ -262,6 +283,8 @@ class SparkGapMeasurement:
         edges = cv2.Canny(enhanced, 30, 100)
         if self.debug:
             self.show_debug_image("エッジ検出", edges)
+
+        # 輪郭抽出
         contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         min_contour_area = 50
         filtered_contours = [cnt for cnt in contours if cv2.contourArea(cnt) > min_contour_area]
@@ -269,6 +292,8 @@ class SparkGapMeasurement:
             contour_img = img_proc.copy()
             cv2.drawContours(contour_img, filtered_contours, -1, (0, 255, 0), 2)
             self.show_debug_image("検出された輪郭", contour_img)
+        
+        # 候補矩形（電極と思われる横長領域）
         bounding_boxes = []
         for cnt in filtered_contours:
             x_box, y_box, w_box, h_box = cv2.boundingRect(cnt)
@@ -279,6 +304,8 @@ class SparkGapMeasurement:
             for x_box, y_box, w_box, h_box in bounding_boxes:
                 cv2.rectangle(boxes_img, (x_box, y_box), (x_box+w_box, y_box+h_box), (255, 0, 0), 2)
             self.show_debug_image("電極候補の矩形領域", boxes_img)
+        
+        # 上部候補（画像上部1/3以内）・下部候補（画像下部1/3以降）
         upper_candidates = [box for box in bounding_boxes if box[1] < gray.shape[0] // 3]
         lower_candidates = [box for box in bounding_boxes if (box[1] + box[3]) > gray.shape[0] * 2 // 3]
         if upper_candidates and lower_candidates:
@@ -293,11 +320,16 @@ class SparkGapMeasurement:
                 x, y, w, h = lower_box
                 cv2.rectangle(electrode_img, (x, y), (x+w, y+h), (255, 0, 0), 2)
                 self.show_debug_image("識別された電極（上:赤、下:青）", electrode_img)
+            # 各ボックスの中心X座標
             center_x_upper = upper_box[0] + upper_box[2] // 2
             center_x_lower = lower_box[0] + lower_box[2] // 2
             center_x = (center_x_upper + center_x_lower) // 2
+
+            # エッジの粗い位置：上部電極の下端、下部電極の上端
             upper_edge_rough = upper_box[1] + upper_box[3]
             lower_edge_rough = lower_box[1]
+            
+            # サブピクセル補間によるエッジ位置の再計算
             upper_edge_refined = subpixel_edge(upper_edge_rough, gray, center_x)
             lower_edge_refined = subpixel_edge(lower_edge_rough, gray, center_x)
             if self.debug:
@@ -306,6 +338,7 @@ class SparkGapMeasurement:
                 cv2.circle(edge_img, (center_x, int(lower_edge_refined)), 5, (255, 0, 0), -1)
                 cv2.line(edge_img, (center_x, int(upper_edge_refined)), (center_x, int(lower_edge_refined)), (0, 255, 0), 2)
                 self.show_debug_image("検出されたエッジと測定線", edge_img)
+            # ROIがある場合はオフセットを加える
             if self.roi is not None:
                 x_offset, y_offset, _, _ = self.roi
                 self.start_point = (center_x + x_offset, upper_edge_refined + y_offset)
@@ -319,6 +352,7 @@ class SparkGapMeasurement:
             print(f"自動検出: {abs(self.end_point[1] - self.start_point[1]) / self.pixels_per_mm:.3f} mm")
             return True
         else:
+            # フォールバック：画像中央の縦方向輝度プロファイルからエッジ検出
             center_x = gray.shape[1] // 2
             profile = gray[:, center_x].astype(np.float32)
             if self.debug:
@@ -331,6 +365,7 @@ class SparkGapMeasurement:
                 plt.show(block=False)
             grad = np.gradient(profile)
             half = len(profile) // 2
+            # 上半分の最大勾配（下端候補）
             if self.debug:
                 plt.figure(figsize=(8, 6))
                 plt.title("輝度勾配プロファイル")
@@ -340,7 +375,10 @@ class SparkGapMeasurement:
                 plt.ylabel("勾配値")
                 plt.show(block=False)
             upper_idx = np.argmax(np.abs(grad[:half]))
+            # 下半分の最大勾配（上端候補）
             lower_idx = np.argmax(np.abs(grad[half:])) + half
+            
+            # サブピクセル補間
             upper_refined = subpixel_edge(upper_idx, gray, center_x)
             lower_refined = subpixel_edge(lower_idx, gray, center_x)
             if self.debug:
@@ -436,6 +474,7 @@ class SparkGapMeasurement:
         """手動測定用：線描画のコールバック"""
         x1, y1 = int(eclick.xdata), int(eclick.ydata)
         x2, y2 = int(erelease.xdata), int(erelease.ydata)
+        # 垂直方向の測定とするため、中央のX座標を使用
         mid_x = (x1 + x2) // 2
         self.start_point = (mid_x, y1)
         self.end_point = (mid_x, y2)
@@ -462,10 +501,14 @@ class SparkGapMeasurement:
             minspanx=5, minspany=5,
             spancoords='pixels', interactive=True
         )
+        
+        # ボタン配置のためのスペース調整
         btn_width = 0.14
         btn_spacing = 0.02
         btn_y = 0.05
         btn_height = 0.075
+        
+        # ボタン配置
         ax_reset = plt.axes([0.05, btn_y, btn_width, btn_height])
         ax_save = plt.axes([0.05 + (btn_width + btn_spacing), btn_y, btn_width, btn_height])
         ax_auto = plt.axes([0.05 + 2 * (btn_width + btn_spacing), btn_y, btn_width, btn_height])
@@ -481,10 +524,14 @@ class SparkGapMeasurement:
         btn_roi.on_clicked(self.roi_select_button_callback)
         btn_manual = Button(ax_manual, '手動測定')
         btn_manual.on_clicked(self.enable_manual_measurement)
+
+        # カメラから入力された場合のみ再撮影ボタンを表示
         if self.from_camera:
             ax_recapture = plt.axes([0.05 + 5 * (btn_width + btn_spacing), btn_y, btn_width, btn_height])
             btn_recapture = Button(ax_recapture, '再撮影')
             btn_recapture.on_clicked(self.recapture_from_camera)
+
+        # 自動検出実行（--no_autoが指定されていなければ）
         global args
         if args.no_auto:
             self.status_text.set_text("手動で測定してください")
