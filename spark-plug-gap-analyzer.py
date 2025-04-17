@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 スパークプラグギャップ測定プログラム
-・1.0 mm = 105.0 ピクセルのスケール
+・1.0 mm = 99.0 ピクセルのスケール
 ・電極のエッジ検出を輪郭抽出＋サブピクセル補間で改善
 ・自動検出に失敗した場合は、中央輝度プロファイルからのフォールバック検出を実施
 ・測定結果は画像上に0.001 mm単位で表示
@@ -46,7 +46,7 @@ def subpixel_edge(y_rough, gray, x, window=5):
 
 # --- 測定クラス ---
 class SparkGapMeasurement:
-    def __init__(self, pixels_per_mm=105.0, camera_id=0, debug=False):
+    def __init__(self, pixels_per_mm=99.0, camera_id=0, debug=False):
         self.pixels_per_mm = pixels_per_mm
         self.camera_id = camera_id
         self.debug = debug
@@ -547,7 +547,7 @@ def main():
     parser = argparse.ArgumentParser(description='スパークプラグのギャップ測定ツール')
     parser.add_argument('--image', type=str, help='画像ファイルパス')
     parser.add_argument('--camera', type=int, default=0, help='USBカメラID (デフォルト: 0)')
-    parser.add_argument('--pixels_per_mm', type=float, default=105.0, help='1mmあたりのピクセル数 (デフォルト: 105.0)')
+    parser.add_argument('--pixels_per_mm', type=float, default=99.0, help='1mmあたりのピクセル数 (デフォルト: 99.0)')
     parser.add_argument('--no_auto', action='store_true', help='自動検出を無効にする')
     parser.add_argument('--debug', action='store_true', help='デバッグモード（検出過程を表示）')
     parser.add_argument('--output', type=str, default='gap_measurement_result.jpg', help='出力画像ファイル名')

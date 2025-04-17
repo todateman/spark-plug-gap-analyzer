@@ -61,7 +61,7 @@ python spark-plug-gap-analyzer.py [オプション]
 |------------|------|
 | `--image IMAGE` | 画像ファイルパス（指定がない場合はカメラモード） |
 | `--camera CAMERA_ID` | USBカメラID（デフォルト: 0） |
-| `--pixels_per_mm PIXELS_PER_MM` | 1mmあたりのピクセル数（デフォルト: 105.0） |
+| `--pixels_per_mm PIXELS_PER_MM` | 1mmあたりのピクセル数（デフォルト: 99.0） |
 | `--no_auto` | 自動検出を無効にする |
 | `--debug` | デバッグモード（検出過程を表示） |
 | `--output OUTPUT` | 出力画像ファイル名（デフォルト: gap_measurement_result.jpg） |
