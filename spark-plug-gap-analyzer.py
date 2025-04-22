@@ -1,24 +1,30 @@
-#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-スパークプラグギャップ測定プログラム
-・1.0 mm = 99.0 ピクセルのスケール
-・電極のエッジ検出を輪郭抽出＋サブピクセル補間で改善
-・自動検出に失敗した場合は、中央輝度プロファイルからのフォールバック検出を実施
-・測定結果は画像上に0.001 mm単位で表示
-・カメラ入力時に再撮影を可能にするボタンを追加
-・デバッグモードでの中間処理結果表示機能
+Raspberry Pi OS対応スパークプラグギャップ測定プログラム
+- matplotlib のバックエンドを TkAgg に固定
+- picamera 利用時は PiCamera からキャプチャ
+- 必要パッケージ: python3-opencv, python3-matplotlib, python3-picamera
 """
-
 import cv2
 import numpy as np
 import argparse
+import matplotlib
+# Raspberry Pi OS: TkAgg バックエンドを使用
+matplotlib.use('TkAgg')
 import matplotlib.pyplot as plt
 from matplotlib.widgets import RectangleSelector, Button
 import sys
 import matplotlib.font_manager as fm
 import os
 import platform
+
+# PiCamera 利用設定
+try:
+    from picamera import PiCamera
+    from picamera.array import PiRGBArray
+    PICAMERA_AVAILABLE = True
+except ImportError:
+    PICAMERA_AVAILABLE = False
 
 # --- サブピクセル補間によるエッジ検出ヘルパー関数 ---
 def subpixel_edge(y_rough, gray, x, window=5):
@@ -76,14 +82,38 @@ class SparkGapMeasurement:
         return True
 
     def capture_from_camera(self, camera_id=None):
-        """USBカメラから画像をキャプチャする"""
+        """USBカメラまたは PiCamera から画像をキャプチャ"""
         if camera_id is not None:
             self.camera_id = camera_id
+        print("スペースキーでキャプチャ、Escキーで終了")
+        # PiCamera を優先
+        if PICAMERA_AVAILABLE and platform.system() == 'Linux':
+            camera = PiCamera()
+            camera.resolution = (640, 480)
+            raw = PiRGBArray(camera)
+            for frame in camera.capture_continuous(raw, format='bgr', use_video_port=True):
+                img_bgr = frame.array
+                cv2.imshow('カメラプレビュー - スペースキーでキャプチャ', img_bgr)
+                key = cv2.waitKey(1)
+                if key == 27:  # Esc
+                    break
+                elif key == 32:  # Space
+                    self.img = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
+                    self.display_img = self.img.copy()
+                    self.from_camera = True
+                    raw.truncate(0)
+                    camera.close()
+                    cv2.destroyAllWindows()
+                    return True
+                raw.truncate(0)
+            camera.close()
+            cv2.destroyAllWindows()
+            return False
+        # 通常の USB カメラ
         cap = cv2.VideoCapture(self.camera_id)
         if not cap.isOpened():
             print(f"エラー: カメラID {self.camera_id} を開けませんでした。")
             return False
-        print("スペースキーで画像キャプチャ、Escキーで終了")
         while True:
             ret, frame = cap.read()
             if not ret:
@@ -91,14 +121,14 @@ class SparkGapMeasurement:
                 break
             cv2.imshow('カメラプレビュー - スペースキーでキャプチャ', frame)
             key = cv2.waitKey(1)
-            if key == 27:  # Escキー
+            if key == 27:
                 break
-            elif key == 32:  # スペースキー
+            elif key == 32:
                 self.img = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 self.display_img = self.img.copy()
+                self.from_camera = True
                 cap.release()
                 cv2.destroyAllWindows()
-                self.from_camera = True
                 return True
         cap.release()
         cv2.destroyAllWindows()
@@ -544,7 +574,7 @@ class SparkGapMeasurement:
         plt.show()
 
 def main():
-    parser = argparse.ArgumentParser(description='スパークプラグのギャップ測定ツール')
+    parser = argparse.ArgumentParser(description='スパークプラグギャップ測定ツール')
     parser.add_argument('--image', type=str, help='画像ファイルパス')
     parser.add_argument('--camera', type=int, default=0, help='USBカメラID (デフォルト: 0)')
     parser.add_argument('--pixels_per_mm', type=float, default=99.0, help='1mmあたりのピクセル数 (デフォルト: 99.0)')
@@ -558,8 +588,11 @@ def main():
     warnings.filterwarnings("ignore", "Glyph .* missing from font")
     warnings.filterwarnings("ignore", category=UserWarning)
 
-    # debugオプションの値を渡す
-    measurement = SparkGapMeasurement(pixels_per_mm=args.pixels_per_mm, camera_id=args.camera, debug=args.debug)
+    measurement = SparkGapMeasurement(
+        pixels_per_mm=args.pixels_per_mm,
+        camera_id=args.camera,
+        debug=args.debug
+    )
     success = False
     if args.image:
         success = measurement.load_image(args.image)
