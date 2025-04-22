@@ -12,6 +12,7 @@ import matplotlib
 # Raspberry Pi OS: TkAgg バックエンドを使用
 matplotlib.use('TkAgg')
 import matplotlib.pyplot as plt
+import japanize_matplotlib
 from matplotlib.widgets import RectangleSelector, Button
 import sys
 import matplotlib.font_manager as fm
