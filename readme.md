@@ -22,6 +22,7 @@
 - OpenCV 4.x
 - NumPy
 - Matplotlib
+- japanize_matplotlib
 - 対応OS: Windows, macOS, Linux
 
 ## インストール方法
@@ -159,6 +160,7 @@ MITライセンス
 - OpenCV
 - NumPy
 - Matplotlib
+- japanize_matplotlib
 
 # スパークプラグ位置決め治具(キャリブレーション用プレートセット可)
 
