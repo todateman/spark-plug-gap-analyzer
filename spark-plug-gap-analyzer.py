@@ -19,14 +19,6 @@ import matplotlib.font_manager as fm
 import os
 import platform
 
-# PiCamera 利用設定
-try:
-    from picamera import PiCamera
-    from picamera.array import PiRGBArray
-    PICAMERA_AVAILABLE = True
-except ImportError:
-    PICAMERA_AVAILABLE = False
-
 # --- サブピクセル補間によるエッジ検出ヘルパー関数 ---
 def subpixel_edge(y_rough, gray, x, window=5):
     """
@@ -87,29 +79,6 @@ class SparkGapMeasurement:
         if camera_id is not None:
             self.camera_id = camera_id
         print("スペースキーでキャプチャ、Escキーで終了")
-        # PiCamera を優先
-        if PICAMERA_AVAILABLE and platform.system() == 'Linux':
-            camera = PiCamera()
-            camera.resolution = (640, 480)
-            raw = PiRGBArray(camera)
-            for frame in camera.capture_continuous(raw, format='bgr', use_video_port=True):
-                img_bgr = frame.array
-                cv2.imshow('カメラプレビュー - スペースキーでキャプチャ', img_bgr)
-                key = cv2.waitKey(1)
-                if key == 27:  # Esc
-                    break
-                elif key == 32:  # Space
-                    self.img = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
-                    self.display_img = self.img.copy()
-                    self.from_camera = True
-                    raw.truncate(0)
-                    camera.close()
-                    cv2.destroyAllWindows()
-                    return True
-                raw.truncate(0)
-            camera.close()
-            cv2.destroyAllWindows()
-            return False
         # 通常の USB カメラ
         cap = cv2.VideoCapture(self.camera_id)
         if not cap.isOpened():
@@ -122,14 +91,14 @@ class SparkGapMeasurement:
                 break
             cv2.imshow('カメラプレビュー - スペースキーでキャプチャ', frame)
             key = cv2.waitKey(1)
-            if key == 27:
+            if key == 27:   # Escキー
                 break
-            elif key == 32:
+            elif key == 32: # スペースキー
                 self.img = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 self.display_img = self.img.copy()
-                self.from_camera = True
                 cap.release()
                 cv2.destroyAllWindows()
+                self.from_camera = True
                 return True
         cap.release()
         cv2.destroyAllWindows()
@@ -243,31 +212,6 @@ class SparkGapMeasurement:
         self.pixels_per_mm = pixels_per_mm
         if self.is_measuring:
             self.update_measurement()
-
-    def setup_japanese_font(self):
-        """日本語フォントの設定"""
-        system = platform.system()
-        if system == 'Windows':
-            font_candidates = ['MS Gothic', 'Yu Gothic', 'Meiryo', 'MS Mincho']
-            for font in font_candidates:
-                if font in fm.findSystemFonts(fontpaths=None, fontext='ttf'):
-                    plt.rcParams['font.family'] = font
-                    return
-            win_font_path = 'C:\\Windows\\Fonts\\msgothic.ttc'
-            if os.path.exists(win_font_path):
-                font_prop = fm.FontProperties(fname=win_font_path)
-                plt.rcParams['font.family'] = font_prop.get_name()
-                return
-        elif system == 'Darwin':
-            plt.rcParams['font.family'] = 'AppleGothic'
-            return
-        elif system == 'Linux':
-            font_candidates = ['Noto Sans CJK JP', 'IPAGothic', 'Sazanami Gothic']
-            for font in font_candidates:
-                if any(font in f for f in fm.findSystemFonts(fontpaths=None, fontext='ttf')):
-                    plt.rcParams['font.family'] = font
-                    return
-        plt.rcParams['font.sans-serif'] = ['IPAGothic', 'VL Gothic', 'Noto Sans CJK JP', 'Yu Gothic', 'Meiryo']
 
     def show_debug_image(self, title, img):
         """デバッグモードでの画像表示"""
@@ -518,7 +462,6 @@ class SparkGapMeasurement:
         if self.img is None:
             print("画像が読み込まれていません。")
             return
-        self.setup_japanese_font()
         fig, ax = plt.subplots(figsize=(10, 8))
         self.current_axis = ax
         plt.subplots_adjust(bottom=0.3)
