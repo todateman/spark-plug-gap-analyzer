@@ -1,1 +1,3 @@
-.venv
+.*
+uv.lock
+gap_measurement_result.jpg

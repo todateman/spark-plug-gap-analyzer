@@ -33,27 +33,38 @@ git clone https://tmc-droom-gitlab.com/1475385/spark-plug-gap-analyzer.git
 cd spark-plug-gap-analyzer
 ```
 
-2. 仮想環境の作成と有効化:
-```bash
-# Windowsの場合
-python -m venv .venv
-.venv\Scripts\activate
+2. `uv`のインストール
 
-# MacOS/Linuxの場合
-python -m venv .venv
-source .venv/bin/activate
+```bash
+# macOS / Linuxの場合
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# windowsの場合
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
-3. 依存パッケージのインストール:
+3. 仮想環境の作成と依存パッケージのインストール
+
 ```bash
-pip install -r requirements.txt
+# 仮想環境の作成
+uv init
+
+# 依存パッケージのインストール:
+uv sync
+```
+
+4. （Linuxの場合）GUI表示のためTcl/Tk関連パッケージをインストールする
+
+```bash
+sudo apt update
+sudo apt install python3-opencv python3-matplotlib python3-tk python3-pyqt5
 ```
 
 ## 使用方法
 
 ### 基本的な使用法
 ```bash
-python spark-plug-gap-analyzer.py [オプション]
+uv run spark-plug-gap-analyzer.py [オプション]
 ```
 
 ### オプション
@@ -70,19 +81,19 @@ python spark-plug-gap-analyzer.py [オプション]
 ### 使用例
 ```bash
 # 画像ファイルを読み込んで測定
-python spark-plug-gap-analyzer.py --image ./image/1.jpg
+uv run spark-plug-gap-analyzer.py --image ./image/1.jpg
 
 # カメラモードで起動（0番目のカメラ使用）
-python spark-plug-gap-analyzer.py
+uv run spark-plug-gap-analyzer.py
 
 # 自動検出を無効にして手動測定モードで起動
-python spark-plug-gap-analyzer.py --image ./image/1.jpg --no_auto
+uv run spark-plug-gap-analyzer.py --image ./image/1.jpg --no_auto
 
 # カメラID 1を使用して別のカメラで測定
-python spark-plug-gap-analyzer.py --camera 1
+uv run spark-plug-gap-analyzer.py --camera 1
 
 # 校正値を変更して測定（例: 130ピクセル/mm）
-python spark-plug-gap-analyzer.py --image ./image/1.jpg --pixels_per_mm 130
+uv run spark-plug-gap-analyzer.py --image ./image/1.jpg --pixels_per_mm 130
 ```
 
 ## 画像処理の仕組み

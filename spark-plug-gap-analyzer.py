@@ -9,8 +9,9 @@ import cv2
 import numpy as np
 import argparse
 import matplotlib
-# Raspberry Pi OS: TkAgg バックエンドを使用
-matplotlib.use('TkAgg')
+# Linux環境でGUIライブラリが使用できない場合はAggバックエンドを使用
+#matplotlib.use('Agg')
+matplotlib.use('qtagg')
 import matplotlib.pyplot as plt
 import japanize_matplotlib
 from matplotlib.widgets import RectangleSelector, Button
@@ -207,6 +208,14 @@ class SparkGapMeasurement:
             self.status_text.set_text(f"保存: {output_filename} 測定値: {self.measurement_mm:.3f} mm")
             self.current_axis.figure.canvas.draw()
 
+    def save_result_image(self, output_filename):
+        """結果を指定されたファイル名で保存する（Aggバックエンド用）"""
+        if not self.is_measuring:
+            print("測定が行われていません。")
+            return
+        cv2.imwrite(output_filename, cv2.cvtColor(self.display_img, cv2.COLOR_RGB2BGR))
+        print(f"結果を {output_filename} に保存しました。 測定値: {self.measurement_mm:.3f} mm")
+
     def set_pixels_per_mm(self, pixels_per_mm):
         """1mmあたりのピクセル数を設定"""
         self.pixels_per_mm = pixels_per_mm
@@ -324,7 +333,8 @@ class SparkGapMeasurement:
             self.is_measuring = True
             self.auto_detected = True
             self.update_measurement()
-            print(f"自動検出: {abs(self.end_point[1] - self.start_point[1]) / self.pixels_per_mm:.3f} mm")
+            if matplotlib.get_backend() != 'Agg':
+                print(f"自動検出: {abs(self.end_point[1] - self.start_point[1]) / self.pixels_per_mm:.3f} mm")
             return True
         else:
             # フォールバック：画像中央の縦方向輝度プロファイルからエッジ検出
@@ -372,7 +382,8 @@ class SparkGapMeasurement:
             self.is_measuring = True
             self.auto_detected = False
             self.update_measurement()
-            print(f"(フォールバック) 自動検出: {abs(self.end_point[1] - self.start_point[1]) / self.pixels_per_mm:.3f} mm")
+            if matplotlib.get_backend() != 'Agg':
+                print(f"(フォールバック) 自動検出: {abs(self.end_point[1] - self.start_point[1]) / self.pixels_per_mm:.3f} mm")
             return True
 
     def select_roi_callback(self, eclick, erelease):
@@ -462,6 +473,20 @@ class SparkGapMeasurement:
         if self.img is None:
             print("画像が読み込まれていません。")
             return
+            
+        # Aggバックエンド使用時は自動処理のみ実行して結果を保存
+        if matplotlib.get_backend() == 'Agg':
+            global args
+            if not args.no_auto:
+                print("自動検出を実行中...")
+                if self.auto_detect_gap():
+                    self.save_result_image(args.output)
+                else:
+                    print("自動検出に失敗しました")
+            else:
+                print("GUI環境が利用できません。手動測定は使用できません。")
+            return
+            
         fig, ax = plt.subplots(figsize=(10, 8))
         self.current_axis = ax
         plt.subplots_adjust(bottom=0.3)
@@ -506,7 +531,6 @@ class SparkGapMeasurement:
             btn_recapture.on_clicked(self.recapture_from_camera)
 
         # 自動検出実行（--no_autoが指定されていなければ）
-        global args
         if args.no_auto:
             self.status_text.set_text("手動で測定してください")
         else:
