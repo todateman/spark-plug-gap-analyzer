@@ -5,7 +5,6 @@
 
 ![サンプル測定結果](sample/result.png)
 
-
 ## 機能
 
 - 画像ファイルまたはUSBカメラからのリアルタイムキャプチャに対応
@@ -28,8 +27,9 @@
 ## インストール方法
 
 1. リポジトリをクローン:
+
 ```bash
-git clone https://tmc-droom-gitlab.com/1475385/spark-plug-gap-analyzer.git
+git clone https://github.com/todateman/spark-plug-gap-analyzer.git
 cd spark-plug-gap-analyzer
 ```
 
@@ -63,6 +63,7 @@ sudo apt install python3-opencv python3-matplotlib python3-tk python3-pyqt5
 ## 使用方法
 
 ### 基本的な使用法
+
 ```bash
 uv run spark-plug-gap-analyzer.py [オプション]
 ```
@@ -70,7 +71,7 @@ uv run spark-plug-gap-analyzer.py [オプション]
 ### オプション
 
 | オプション | 説明 |
-|------------|------|
+| ---------- | ---- |
 | `--image IMAGE` | 画像ファイルパス（指定がない場合はカメラモード） |
 | `--camera CAMERA_ID` | USBカメラID（デフォルト: 0） |
 | `--pixels_per_mm PIXELS_PER_MM` | 1mmあたりのピクセル数（デフォルト: 99.0） |
@@ -79,6 +80,7 @@ uv run spark-plug-gap-analyzer.py [オプション]
 | `--output OUTPUT` | 出力画像ファイル名（デフォルト: gap_measurement_result.jpg） |
 
 ### 使用例
+
 ```bash
 # 画像ファイルを読み込んで測定
 uv run spark-plug-gap-analyzer.py --image ./image/1.jpg
@@ -168,12 +170,13 @@ MITライセンス
 ## 謝辞
 
 このプログラムは以下のオープンソースライブラリを利用しています:
+
 - OpenCV
 - NumPy
 - Matplotlib
 - japanize_matplotlib
 
-# スパークプラグ位置決め治具(キャリブレーション用プレートセット可)
+## スパークプラグ位置決め治具（キャリブレーション用プレートセット可）
 
 また、撮影に使用する[USB顕微鏡](https://www.amazon.co.jp/dp/B0DQ12RQ55/)とスパークプラグを固定し安定した撮影を行うため3Dプリンタで製作できる治具の3Dモデルを作成しました。  
 治具のベースにはUSB顕微鏡を固定できるよう、M6のセットボルト穴を120度間隔で空けています。  
@@ -195,4 +198,4 @@ MITライセンス
 ---
 
 © 2025 Tomohiro Kusu  
-このプログラムとreadme.mdは、 `Claude 3.7 Sonnet` と `ChatGPT o3-mini-high` で出力しました
+このプログラムとreadme.mdは、 `Claude 3.7 Sonnet` と `ChatGPT o3-mini-high` で出力しました。
