@@ -5,7 +5,6 @@
 
 ![サンプル測定結果](sample/result.png)
 
-
 ## 機能
 
 - 画像ファイルまたはUSBカメラからのリアルタイムキャプチャに対応
@@ -28,38 +27,51 @@
 ## インストール方法
 
 1. リポジトリをクローン:
+
 ```bash
-git clone https://tmc-droom-gitlab.com/1475385/spark-plug-gap-analyzer.git
+git clone https://github.com/todateman/spark-plug-gap-analyzer.git
 cd spark-plug-gap-analyzer
 ```
 
-2. 仮想環境の作成と有効化:
-```bash
-# Windowsの場合
-python -m venv .venv
-.venv\Scripts\activate
+2. `uv`のインストール
 
-# MacOS/Linuxの場合
-python -m venv .venv
-source .venv/bin/activate
+```bash
+# macOS / Linuxの場合
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# windowsの場合
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
-3. 依存パッケージのインストール:
+3. 仮想環境の作成と依存パッケージのインストール
+
 ```bash
-pip install -r requirements.txt
+# 仮想環境の作成
+uv init
+
+# 依存パッケージのインストール:
+uv sync
+```
+
+4. （Linuxの場合）GUI表示のためTcl/Tk関連パッケージをインストールする
+
+```bash
+sudo apt update
+sudo apt install python3-opencv python3-matplotlib python3-tk python3-pyqt5
 ```
 
 ## 使用方法
 
 ### 基本的な使用法
+
 ```bash
-python spark-plug-gap-analyzer.py [オプション]
+uv run spark-plug-gap-analyzer.py [オプション]
 ```
 
 ### オプション
 
 | オプション | 説明 |
-|------------|------|
+| ---------- | ---- |
 | `--image IMAGE` | 画像ファイルパス（指定がない場合はカメラモード） |
 | `--camera CAMERA_ID` | USBカメラID（デフォルト: 0） |
 | `--pixels_per_mm PIXELS_PER_MM` | 1mmあたりのピクセル数（デフォルト: 99.0） |
@@ -68,21 +80,22 @@ python spark-plug-gap-analyzer.py [オプション]
 | `--output OUTPUT` | 出力画像ファイル名（デフォルト: gap_measurement_result.jpg） |
 
 ### 使用例
+
 ```bash
 # 画像ファイルを読み込んで測定
-python spark-plug-gap-analyzer.py --image ./image/1.jpg
+uv run spark-plug-gap-analyzer.py --image ./image/1.jpg
 
 # カメラモードで起動（0番目のカメラ使用）
-python spark-plug-gap-analyzer.py
+uv run spark-plug-gap-analyzer.py
 
 # 自動検出を無効にして手動測定モードで起動
-python spark-plug-gap-analyzer.py --image ./image/1.jpg --no_auto
+uv run spark-plug-gap-analyzer.py --image ./image/1.jpg --no_auto
 
 # カメラID 1を使用して別のカメラで測定
-python spark-plug-gap-analyzer.py --camera 1
+uv run spark-plug-gap-analyzer.py --camera 1
 
 # 校正値を変更して測定（例: 130ピクセル/mm）
-python spark-plug-gap-analyzer.py --image ./image/1.jpg --pixels_per_mm 130
+uv run spark-plug-gap-analyzer.py --image ./image/1.jpg --pixels_per_mm 130
 ```
 
 ## 画像処理の仕組み
@@ -157,12 +170,13 @@ MITライセンス
 ## 謝辞
 
 このプログラムは以下のオープンソースライブラリを利用しています:
+
 - OpenCV
 - NumPy
 - Matplotlib
 - japanize_matplotlib
 
-# スパークプラグ位置決め治具(キャリブレーション用プレートセット可)
+## スパークプラグ位置決め治具（キャリブレーション用プレートセット可）
 
 また、撮影に使用する[USB顕微鏡](https://www.amazon.co.jp/dp/B0DQ12RQ55/)とスパークプラグを固定し安定した撮影を行うため3Dプリンタで製作できる治具の3Dモデルを作成しました。  
 治具のベースにはUSB顕微鏡を固定できるよう、M6のセットボルト穴を120度間隔で空けています。  
@@ -184,4 +198,4 @@ MITライセンス
 ---
 
 © 2025 Tomohiro Kusu  
-このプログラムとreadme.mdは、 `Claude 3.7 Sonnet` と `ChatGPT o3-mini-high` で出力しました
+このプログラムとreadme.mdは、 `Claude 3.7 Sonnet` と `ChatGPT o3-mini-high` で出力しました。
