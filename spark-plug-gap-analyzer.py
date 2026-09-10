@@ -20,29 +20,112 @@ import matplotlib.font_manager as fm
 import os
 import platform
 
+# --- ギャップ帯検出のパラメータ ---
+BLUR_KSIZE = 5              # 前処理のガウシアンぼかしサイズ
+GRAD_THRESHOLD = 20.0       # 縦方向勾配のピーク判定しきい値（輝度/px）
+FLATNESS_RATIO = 0.6        # ギャップ内部が平坦とみなす勾配の上限（しきい値比）
+MIN_GAP_PIXELS = 4          # 上下エッジ間の最小距離（px）
+PEAK_SEARCH_RADIUS = 60     # 支持度を数える左右の列数
+BAND_TOLERANCE = 8          # 同一の帯とみなすエッジy座標のずれ（px）
+BAND_COLLECT_TOLERANCE = 25 # 種を中心に帯として収集するy座標のずれ（px）
+MIN_BAND_SUPPORT = 20       # 帯として採用する最小支持列数
+
+
 # --- サブピクセル補間によるエッジ検出ヘルパー関数 ---
-def subpixel_edge(y_rough, gray, x, window=5):
+def _find_gradient_peaks(grad, threshold):
     """
-    指定したx座標付近の縦方向輝度プロファイルから、
-    勾配の最大位置をサブピクセル補間で求める
+    符号付き縦方向勾配マップから、列ごとの正のピーク位置を抽出する。
+
+    しきい値を超える縦方向の極大点を求め、3点放物線フィットで
+    サブピクセル位置に精密化して返す。
+
+    負のエッジ（明→暗）を得たい場合は -grad を渡す。
+
+    戻り値: {x: [(y_subpixel, peak_value), ...]} の辞書
     """
-    y_min = max(0, int(y_rough) - window)
-    y_max = min(gray.shape[0] - 1, int(y_rough) + window)
-    profile = gray[y_min:y_max+1, x].astype(np.float32)
-    # 勾配計算
-    grad = np.gradient(profile)
-    idx = np.argmax(np.abs(grad))
-    # 3点（idx-1, idx, idx+1）による2次補間
-    if idx == 0 or idx == len(profile) - 1:
-        refined = y_min + idx
-    else:
-        g0 = grad[idx - 1]
-        g1 = grad[idx]
-        g2 = grad[idx + 1]
-        denom = (g0 - 2 * g1 + g2)
-        delta = 0.5 * (g0 - g2) / denom if denom != 0 else 0
-        refined = y_min + idx + delta
-    return refined
+    center = grad[1:-1, :]
+    # 縦方向の極大（上側は等号を許して平坦なピークでも1点だけ拾う）
+    is_peak = (center > threshold) & (center >= grad[:-2, :]) & (center > grad[2:, :])
+    ys, xs = np.nonzero(is_peak)
+    ys += 1  # center は1行ずらしているので元のy座標に戻す
+
+    v0 = grad[ys - 1, xs]
+    v1 = grad[ys, xs]
+    v2 = grad[ys + 1, xs]
+    denom = v0 - 2 * v1 + v2
+    delta = np.where(denom != 0, 0.5 * (v0 - v2) / np.where(denom != 0, denom, 1), 0.0)
+
+    peaks = {}
+    for x, y, d, v in zip(xs, ys, delta, v1):
+        peaks.setdefault(int(x), []).append((y + d, v))
+    return peaks
+
+
+def _find_gap_band(grad, threshold=GRAD_THRESHOLD):
+    """
+    電極間ギャップの帯を検出する。
+
+    ギャップは「上端が正の勾配（金属の暗部→背景の明部）、下端が負の勾配
+    （背景の明部→金属の暗部）で、その間が平坦な背景」という縦方向の
+    輝度パターンとして現れる。この符号の組み合わせは電極内部の反射エッジや
+    電極アームと原理的に区別できる。
+
+    候補ストライプを全列から集め、左右の列に似たストライプがいくつあるか
+    （支持度）で投票し、最も支持された帯を採用する。
+
+    戻り値: (band, support) — band は (x, y_up, y_lo) の ndarray。
+            検出失敗時は (None, 0)。
+    """
+    pos_peaks = _find_gradient_peaks(grad, threshold)
+    neg_peaks = _find_gradient_peaks(-grad, threshold)
+    flat_limit = threshold * FLATNESS_RATIO
+
+    # --- 候補ストライプの生成 ---
+    candidates = []
+    for x, ups in pos_peaks.items():
+        los = neg_peaks.get(x)
+        if not los:
+            continue
+        column = grad[:, x]
+        for y_up, _ in ups:
+            # 直下で最も近い負のピークを探す
+            for y_lo, _ in sorted(los):
+                if y_lo <= y_up + MIN_GAP_PIXELS:
+                    continue
+                # 上下エッジの間が平坦（＝背景のみ）であることを確認
+                inner = np.abs(column[int(y_up) + 3:int(y_lo) - 2])
+                if inner.size == 0 or inner.max() > flat_limit:
+                    break
+                candidates.append((x, y_up, y_lo))
+                break
+
+    if not candidates:
+        return None, 0
+    candidates = np.array(candidates, dtype=np.float64)
+
+    # --- 支持度投票で正しい帯を選ぶ ---
+    best_support = 0
+    best_seed = None
+    for x, y_up, y_lo in candidates:
+        near = candidates[np.abs(candidates[:, 0] - x) <= PEAK_SEARCH_RADIUS]
+        support = int(np.count_nonzero(
+            (np.abs(near[:, 1] - y_up) < BAND_TOLERANCE) &
+            (np.abs(near[:, 2] - y_lo) < BAND_TOLERANCE)
+        ))
+        if support > best_support:
+            best_support = support
+            best_seed = (y_up, y_lo)
+
+    if best_seed is None or best_support < MIN_BAND_SUPPORT:
+        return None, best_support
+
+    seed_up, seed_lo = best_seed
+    band = candidates[
+        (np.abs(candidates[:, 1] - seed_up) < BAND_COLLECT_TOLERANCE) &
+        (np.abs(candidates[:, 2] - seed_lo) < BAND_COLLECT_TOLERANCE)
+    ]
+    band = band[np.argsort(band[:, 0])]
+    return band, best_support
 
 # --- 測定クラス ---
 class SparkGapMeasurement:
@@ -118,7 +201,7 @@ class SparkGapMeasurement:
             x, y, w, h = self.roi
             cv2.rectangle(self.display_img, (x, y), (x+w, y+h), (0, 255, 0), 1)
 
-        # 測定線の色（赤）
+        # 測定線の色（画像はRGBなので青）
         line_color = (0, 0, 255)
         # 中央X座標
         mid_x = (self.start_point[0] + self.end_point[0]) // 2
@@ -234,11 +317,18 @@ class SparkGapMeasurement:
             plt.show(block=False)
 
     def auto_detect_gap(self):
-        """電極ギャップを自動検出する（改良版）"""
+        """
+        電極ギャップを自動検出する。
+
+        接地電極の下面と中心電極の上面に挟まれた「ギャップ帯」を縦方向の
+        符号付き勾配から検出し、帯の全列のうち最も狭い箇所を測定値とする。
+        すきまゲージが測るのは最小クリアランスであり、接地電極は傾いている
+        ことが多いため、単一の列ではなく列方向の最小値を採用する。
+        """
         if self.img is None:
             print("画像が読み込まれていません。")
             return False
-        
+
         # ROIが設定されていればその領域を使用
         img_proc = self.img.copy()
         if self.roi is not None:
@@ -247,144 +337,59 @@ class SparkGapMeasurement:
         gray = cv2.cvtColor(img_proc, cv2.COLOR_RGB2GRAY)
         if self.debug:
             self.show_debug_image("グレースケール変換", gray)
-        blurred = cv2.GaussianBlur(gray, (5, 5), 0)
-        if self.debug:
-            self.show_debug_image("ブラー処理後", blurred)
-        clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
-        enhanced = clahe.apply(blurred)
-        if self.debug:
-            self.show_debug_image("CLAHE強調後", enhanced)
 
-        # 適応的閾値とモルフォロジー処理で2値化
-        thresh = cv2.adaptiveThreshold(enhanced, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, 
-                                       cv2.THRESH_BINARY_INV, 11, 2)
+        blurred = cv2.GaussianBlur(gray, (BLUR_KSIZE, BLUR_KSIZE), 0).astype(np.float32)
         if self.debug:
-            self.show_debug_image("適応的二値化", thresh)
-        kernel = np.ones((3, 3), np.uint8)
-        opening = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, kernel, iterations=1)
-        if self.debug:
-            self.show_debug_image("モルフォロジー処理後", opening)
-        edges = cv2.Canny(enhanced, 30, 100)
-        if self.debug:
-            self.show_debug_image("エッジ検出", edges)
+            self.show_debug_image("ブラー処理後", blurred.astype(np.uint8))
 
-        # 輪郭抽出
-        contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        min_contour_area = 50
-        filtered_contours = [cnt for cnt in contours if cv2.contourArea(cnt) > min_contour_area]
+        # 縦方向の符号付き勾配（Sobelのスケール8で正規化し輝度/pxの単位にする）
+        grad_y = cv2.Sobel(blurred, cv2.CV_32F, 0, 1, ksize=3) / 8.0
         if self.debug:
-            contour_img = img_proc.copy()
-            cv2.drawContours(contour_img, filtered_contours, -1, (0, 255, 0), 2)
-            self.show_debug_image("検出された輪郭", contour_img)
-        
-        # 候補矩形（電極と思われる横長領域）
-        bounding_boxes = []
-        for cnt in filtered_contours:
-            x_box, y_box, w_box, h_box = cv2.boundingRect(cnt)
-            if w_box > h_box * 1.5:
-                bounding_boxes.append((x_box, y_box, w_box, h_box))
-        if self.debug and bounding_boxes:
-            boxes_img = img_proc.copy()
-            for x_box, y_box, w_box, h_box in bounding_boxes:
-                cv2.rectangle(boxes_img, (x_box, y_box), (x_box+w_box, y_box+h_box), (255, 0, 0), 2)
-            self.show_debug_image("電極候補の矩形領域", boxes_img)
-        
-        # 上部候補（画像上部1/3以内）・下部候補（画像下部1/3以降）
-        upper_candidates = [box for box in bounding_boxes if box[1] < gray.shape[0] // 3]
-        lower_candidates = [box for box in bounding_boxes if (box[1] + box[3]) > gray.shape[0] * 2 // 3]
-        if upper_candidates and lower_candidates:
-            upper_candidates.sort(key=lambda b: b[2]*b[3], reverse=True)
-            lower_candidates.sort(key=lambda b: b[2]*b[3], reverse=True)
-            upper_box = upper_candidates[0]
-            lower_box = lower_candidates[0]
-            if self.debug:
-                electrode_img = img_proc.copy()
-                x, y, w, h = upper_box
-                cv2.rectangle(electrode_img, (x, y), (x+w, y+h), (0, 0, 255), 2)
-                x, y, w, h = lower_box
-                cv2.rectangle(electrode_img, (x, y), (x+w, y+h), (255, 0, 0), 2)
-                self.show_debug_image("識別された電極（上:赤、下:青）", electrode_img)
-            # 各ボックスの中心X座標
-            center_x_upper = upper_box[0] + upper_box[2] // 2
-            center_x_lower = lower_box[0] + lower_box[2] // 2
-            center_x = (center_x_upper + center_x_lower) // 2
+            self.show_debug_image("縦方向の符号付き勾配", grad_y)
 
-            # エッジの粗い位置：上部電極の下端、下部電極の上端
-            upper_edge_rough = upper_box[1] + upper_box[3]
-            lower_edge_rough = lower_box[1]
-            
-            # サブピクセル補間によるエッジ位置の再計算
-            upper_edge_refined = subpixel_edge(upper_edge_rough, gray, center_x)
-            lower_edge_refined = subpixel_edge(lower_edge_rough, gray, center_x)
-            if self.debug:
-                edge_img = img_proc.copy()
-                cv2.circle(edge_img, (center_x, int(upper_edge_refined)), 5, (0, 0, 255), -1)
-                cv2.circle(edge_img, (center_x, int(lower_edge_refined)), 5, (255, 0, 0), -1)
-                cv2.line(edge_img, (center_x, int(upper_edge_refined)), (center_x, int(lower_edge_refined)), (0, 255, 0), 2)
-                self.show_debug_image("検出されたエッジと測定線", edge_img)
-            # ROIがある場合はオフセットを加える
-            if self.roi is not None:
-                x_offset, y_offset, _, _ = self.roi
-                self.start_point = (center_x + x_offset, upper_edge_refined + y_offset)
-                self.end_point   = (center_x + x_offset, lower_edge_refined + y_offset)
-            else:
-                self.start_point = (center_x, upper_edge_refined)
-                self.end_point   = (center_x, lower_edge_refined)
-            self.is_measuring = True
-            self.auto_detected = True
-            self.update_measurement()
-            if matplotlib.get_backend() != 'Agg':
-                print(f"自動検出: {abs(self.end_point[1] - self.start_point[1]) / self.pixels_per_mm:.3f} mm")
-            return True
+        band, support = _find_gap_band(grad_y)
+        if band is None:
+            print(f"自動検出に失敗しました。（帯の支持列数 {support}）")
+            return False
+
+        if self.debug:
+            band_img = img_proc.copy()
+            for bx, by_up, by_lo in band:
+                cv2.circle(band_img, (int(bx), int(round(by_up))), 1, (255, 0, 0), -1)
+                cv2.circle(band_img, (int(bx), int(round(by_lo))), 1, (0, 128, 255), -1)
+            self.show_debug_image("検出されたギャップ帯（上:赤、下:橙）", band_img)
+
+        # 帯の中で最も狭い列を測定点とする
+        heights = band[:, 2] - band[:, 1]
+        idx = int(np.argmin(heights))
+        center_x = int(band[idx, 0])
+        upper_edge = float(band[idx, 1])
+        lower_edge = float(band[idx, 2])
+
+        if self.debug:
+            plt.figure(figsize=(8, 6))
+            plt.title("列ごとのギャップ幅")
+            plt.plot(band[:, 0], heights / self.pixels_per_mm)
+            plt.plot(center_x, heights[idx] / self.pixels_per_mm, 'ro')
+            plt.xlabel("X座標")
+            plt.ylabel("ギャップ [mm]")
+            plt.show(block=False)
+            print(f"検出列 x={center_x} 上端 y={upper_edge:.2f} 下端 y={lower_edge:.2f} "
+                  f"帯の列数={len(band)} 支持列数={support}")
+
+        # ROIがある場合はオフセットを加える
+        if self.roi is not None:
+            x_offset, y_offset, _, _ = self.roi
+            self.start_point = (center_x + x_offset, upper_edge + y_offset)
+            self.end_point   = (center_x + x_offset, lower_edge + y_offset)
         else:
-            # フォールバック：画像中央の縦方向輝度プロファイルからエッジ検出
-            center_x = gray.shape[1] // 2
-            profile = gray[:, center_x].astype(np.float32)
-            if self.debug:
-                plt.figure(figsize=(8, 6))
-                plt.title("中央縦プロファイル（フォールバック検出）")
-                plt.plot(profile)
-                plt.axvline(x=len(profile)//2, color='r', linestyle='--')
-                plt.xlabel("Y座標")
-                plt.ylabel("輝度値")
-                plt.show(block=False)
-            grad = np.gradient(profile)
-            half = len(profile) // 2
-            # 上半分の最大勾配（下端候補）
-            if self.debug:
-                plt.figure(figsize=(8, 6))
-                plt.title("輝度勾配プロファイル")
-                plt.plot(grad)
-                plt.axvline(x=half, color='r', linestyle='--')
-                plt.xlabel("Y座標")
-                plt.ylabel("勾配値")
-                plt.show(block=False)
-            upper_idx = np.argmax(np.abs(grad[:half]))
-            # 下半分の最大勾配（上端候補）
-            lower_idx = np.argmax(np.abs(grad[half:])) + half
-            
-            # サブピクセル補間
-            upper_refined = subpixel_edge(upper_idx, gray, center_x)
-            lower_refined = subpixel_edge(lower_idx, gray, center_x)
-            if self.debug:
-                fallback_img = img_proc.copy()
-                cv2.circle(fallback_img, (center_x, int(upper_refined)), 5, (0, 0, 255), -1)
-                cv2.circle(fallback_img, (center_x, int(lower_refined)), 5, (255, 0, 0), -1)
-                cv2.line(fallback_img, (center_x, int(upper_refined)), (center_x, int(lower_refined)), (0, 255, 0), 2)
-                self.show_debug_image("フォールバック検出されたエッジと測定線", fallback_img)
-            if self.roi is not None:
-                x_offset, y_offset, _, _ = self.roi
-                self.start_point = (center_x + x_offset, upper_refined + y_offset)
-                self.end_point   = (center_x + x_offset, lower_refined + y_offset)
-            else:
-                self.start_point = (center_x, upper_refined)
-                self.end_point   = (center_x, lower_refined)
-            self.is_measuring = True
-            self.auto_detected = False
-            self.update_measurement()
-            if matplotlib.get_backend() != 'Agg':
-                print(f"(フォールバック) 自動検出: {abs(self.end_point[1] - self.start_point[1]) / self.pixels_per_mm:.3f} mm")
-            return True
+            self.start_point = (center_x, upper_edge)
+            self.end_point   = (center_x, lower_edge)
+        self.is_measuring = True
+        self.auto_detected = True
+        self.update_measurement()
+        print(f"自動検出: {(lower_edge - upper_edge) / self.pixels_per_mm:.3f} mm")
+        return True
 
     def select_roi_callback(self, eclick, erelease):
         """ROI選択時のコールバック"""
