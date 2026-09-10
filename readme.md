@@ -17,7 +17,7 @@
 
 ## 動作環境
 
-- Python 3.6以上
+- Python 3.9以上
 - OpenCV 4.x
 - NumPy
 - Matplotlib
@@ -45,11 +45,10 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 
 3. 仮想環境の作成と依存パッケージのインストール
 
-```bash
-# 仮想環境の作成
-uv init
+依存パッケージは `pyproject.toml` に定義済みなので、`uv sync` を実行するだけで仮想環境の作成と依存パッケージのインストールが完了します。  
+（`uv init` は実行しないでください。空のプロジェクトとして初期化され、`pyproject.toml` の依存パッケージ定義が上書きされてしまいます）
 
-# 依存パッケージのインストール:
+```bash
 uv sync
 ```
 
@@ -59,6 +58,23 @@ uv sync
 sudo apt update
 sudo apt install python3-opencv python3-matplotlib python3-tk python3-pyqt5
 ```
+
+5. （macOSの場合）GUI表示のためTkinterが利用可能か確認する
+
+本プログラムはグラフ描画に`matplotlib`の`TkAgg`バックエンドを使用するため、PythonにTkinterが組み込まれている必要があります。  
+以下のコマンドでエラーが出なければ問題ありません。
+
+```bash
+uv run python -c "import tkinter"
+```
+
+Homebrewの`python`（`brew install python@3.x`）など、標準でTkinterを含まないPythonを使っている場合は、次のように`python-tk`パッケージを追加でインストールしてください（バージョンは使用しているPythonに合わせてください）。
+
+```bash
+brew install python-tk@3.13
+```
+
+Anaconda/Miniforgeなどの配布版Pythonでは、Tkinterは標準で同梱されています。
 
 ## 使用方法
 
