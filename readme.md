@@ -52,29 +52,22 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 uv sync
 ```
 
-4. （Linuxの場合）GUI表示のためTcl/Tk関連パッケージをインストールする
+4. （Linuxの場合）GUI表示のため関連パッケージをインストールする
 
 ```bash
 sudo apt update
 sudo apt install python3-opencv python3-matplotlib python3-tk python3-pyqt5
 ```
 
-5. （macOSの場合）GUI表示のためTkinterが利用可能か確認する
+5. （macOSの場合）GUI表示のためPyQt5が利用可能か確認する
 
-本プログラムはグラフ描画に`matplotlib`の`TkAgg`バックエンドを使用するため、PythonにTkinterが組み込まれている必要があります。  
-以下のコマンドでエラーが出なければ問題ありません。
+本プログラムはグラフ描画に`matplotlib`の`qtagg`バックエンド（PyQt5）を使用します。PyQt5は`pyproject.toml`の依存パッケージに含まれているため、通常は`uv sync`だけで追加設定なしにGUIが表示されます。
 
-```bash
-uv run python -c "import tkinter"
-```
-
-Homebrewの`python`（`brew install python@3.x`）など、標準でTkinterを含まないPythonを使っている場合は、次のように`python-tk`パッケージを追加でインストールしてください（バージョンは使用しているPythonに合わせてください）。
+もし起動時にQtのプラットフォームプラグイン関連のエラーが出る場合は、以下のコマンドでPyQt5が正しくインストール・importできるか確認してください。
 
 ```bash
-brew install python-tk@3.13
+uv run python -c "import PyQt5"
 ```
-
-Anaconda/Miniforgeなどの配布版Pythonでは、Tkinterは標準で同梱されています。
 
 ## 使用方法
 

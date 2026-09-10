@@ -9,5 +9,7 @@ dependencies = [
     "matplotlib>=3.3.0",
     "numpy>=1.19.0",
     "opencv-python>=4.5.0",
+    "pyqt5>=5.15.6",
     "setuptools>=82.0.1",
+    "tornado>=6.1",
 ]
